@@ -1,0 +1,105 @@
+# REINVENT4 Mode B 闭环演示配置（CPU 版）
+# 运行方式：
+#   C:\Users\NYOL\aidd-practice\.venv_reinvent\Scripts\reinvent.exe C:\Users\NYOL\aidd-practice\reinvent4_modeB_demo.toml
+
+run_type = "staged_learning"
+device = "cpu"
+tb_logdir = 'C:\Users\NYOL\aidd-practice\outputs\tb_modeB_demo'
+json_out_config = 'C:\Users\NYOL\aidd-practice\outputs\_modeB_demo_resolved.json'
+
+[parameters]
+summary_csv_prefix = 'C:\Users\NYOL\aidd-practice\outputs\modeB_rl_demo'
+use_checkpoint = false
+purge_memories = false
+
+prior_file = 'C:\Users\NYOL\aidd-practice\REINVENT4\priors\reinvent_pubchem.prior'
+agent_file = 'C:\Users\NYOL\aidd-practice\REINVENT4\priors\reinvent_pubchem.prior'
+
+batch_size = 32
+randomize_smiles = true
+tb_isim = false
+
+[learning_strategy]
+type = "dap"
+sigma = 128
+rate = 0.0001
+
+[diversity_filter]
+type = "IdenticalMurckoScaffold"
+bucket_size = 25
+minscore = 0.4
+
+[[stage]]
+chkpt_file = 'C:\Users\NYOL\aidd-practice\outputs\modeB_demo.chkpt'
+termination = "simple"
+max_score = 0.85
+min_steps = 2
+max_steps = 20
+
+[stage.scoring]
+type = "geometric_mean"
+
+# 1. LogD-Guard (pH 7.4) 混合特征随机森林模型
+[[stage.scoring.component]]
+[stage.scoring.component.ExternalProcess]
+[[stage.scoring.component.ExternalProcess.endpoint]]
+name = "LogD-Guard"
+weight = 0.40
+
+[stage.scoring.component.ExternalProcess.endpoint.params]
+executable = 'C:\Users\NYOL\aidd-practice\.venv\Scripts\python.exe'
+args = 'C:/Users/NYOL/aidd-practice/reinvent_logd_scorer.py'
+property = "predictions"
+
+[stage.scoring.component.ExternalProcess.endpoint.transform]
+type = "double_sigmoid"
+low = 1.0
+high = 3.0
+coef_div = 1.0
+coef_si = 10.0
+coef_se = 10.0
+
+# 2. SA Score（可合成性，越小越好）
+[[stage.scoring.component]]
+[stage.scoring.component.SAScore]
+[[stage.scoring.component.SAScore.endpoint]]
+name = "SA_Score"
+weight = 0.25
+
+[stage.scoring.component.SAScore.endpoint.transform]
+type = "reverse_sigmoid"
+low = 2.0
+high = 5.0
+k = 0.5
+
+# 3. QED（类药性）
+[[stage.scoring.component]]
+[stage.scoring.component.Qed]
+[[stage.scoring.component.Qed.endpoint]]
+name = "QED"
+weight = 0.20
+
+# 4. CustomAlerts（结构警示惩罚）
+[[stage.scoring.component]]
+[stage.scoring.component.CustomAlerts]
+[[stage.scoring.component.CustomAlerts.endpoint]]
+name = "PAINS_Alerts"
+weight = 0.15
+
+[stage.scoring.component.CustomAlerts.endpoint.params]
+smarts = [
+    "[#8][#8]",
+    "c1ccc(O)c(O)c1",
+    "[CX3](=[OX1])[F,Cl,Br,I]",
+    "[CX4][Cl,Br,I]",
+    "[CX3H1](=O)[#6]",
+    "C1OC1",
+    "[NX2]=[NX2]",
+    "[NX1]#[NX2]",
+    "[#6]=[#6]-[CX3]=O",
+    "[SX4](=O)(=O)[F,Cl,Br,I]",
+    "[CX3](=O)O[CX3](=O)",
+    "[NX3][NX3]",
+    "[SX2H1]",
+    "[NX2]=O",
+]

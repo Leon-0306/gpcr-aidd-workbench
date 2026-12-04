@@ -1,0 +1,60 @@
+# REINVENT4 强化学习多目标打分配置示例（MPO Scoring Example）
+# 用法：将以下片段放入你的 REINVENT4 stage.scoring 配置中，
+# 即可在分子生成过程中实时调用本项目的 LogD (pH 7.4) V2 预测模型。
+
+[stage.scoring]
+type = "geometric_mean"
+
+# 1. 调用本项目训练好的 LogD-Guard (pH 7.4) 混合特征随机森林模型
+[[stage.scoring.component]]
+[stage.scoring.component.ExternalProcess]
+[[stage.scoring.component.ExternalProcess.endpoint]]
+name = "LogD-Guard"
+weight = 0.40
+
+[stage.scoring.component.ExternalProcess.endpoint.params]
+executable = 'C:\Users\NYOL\aidd-practice\.venv\Scripts\python.exe'
+args = 'C:/Users/NYOL/aidd-practice/reinvent_logd_scorer.py'
+property = "predictions"
+
+# 将 Pred_LogD 在理想区间 [1.0, 3.0] 映射为接近 1.0 的高分，偏离则平滑降分
+[stage.scoring.component.ExternalProcess.endpoint.transform]
+type = "double_sigmoid"
+low = 1.0
+high = 3.0
+coef_div = 1.0
+coef_si = 10.0
+coef_se = 10.0
+
+# 2. REINVENT4 原生内置：SA Score（可合成性，越小越好）
+[[stage.scoring.component]]
+[stage.scoring.component.SAScore]
+[[stage.scoring.component.SAScore.endpoint]]
+name = "SA_Score"
+weight = 0.25
+
+[stage.scoring.component.SAScore.endpoint.transform]
+type = "reverse_sigmoid"
+low = 2.0
+high = 5.0
+k = 0.5
+
+# 3. REINVENT4 原生内置：QED（类药性）
+[[stage.scoring.component]]
+[stage.scoring.component.Qed]
+[[stage.scoring.component.Qed.endpoint]]
+name = "QED"
+weight = 0.20
+
+# 4. REINVENT4 原生内置：常见警示/PAINS 结构惩罚（可根据需要补充 SMARTS）
+[[stage.scoring.component]]
+[stage.scoring.component.CustomAlerts]
+[[stage.scoring.component.CustomAlerts.endpoint]]
+name = "PAINS_Alerts"
+weight = 0.15
+
+[stage.scoring.component.CustomAlerts.endpoint.params]
+smarts = [
+    "[CX3](=O)[OX2H1]",        # 示例警示片段，可按需替换为 PAINS SMARTS 列表
+    "c1ccc(O)c(O)c1",          # Catechol（邻苯二酚）
+]
