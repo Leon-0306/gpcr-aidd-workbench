@@ -11,6 +11,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from rdkit import Chem, DataStructs
 from rdkit.Chem import Descriptors, Draw, FilterCatalog, QED, RDConfig
 
@@ -110,6 +111,78 @@ def predict_chemprop_logd(smiles_list):
     except Exception:
         return None
     return None
+
+
+def pdbqt_model1_to_pdb(pdbqt_path: str) -> str:
+    """Extract MODEL 1 from a Vina .pdbqt file and convert to a clean PDB block."""
+    if not pdbqt_path or not os.path.exists(pdbqt_path):
+        return ""
+    ad_elem_map = {
+        "A": "C", "C": "C", "NA": "N", "N": "N", "NS": "N",
+        "OA": "O", "O": "O", "OS": "O", "SA": "S", "S": "S",
+        "HD": "H", "H": "H", "F": "F", "CL": "CL", "BR": "BR",
+        "I": "I", "P": "P", "MG": "MG", "ZN": "ZN", "FE": "FE",
+    }
+    lines_out = []
+    in_model1 = False
+    has_model_tag = False
+    with open(pdbqt_path, "r", encoding="utf-8", errors="ignore") as f:
+        for raw in f:
+            line = raw.rstrip("\r\n")
+            if line.startswith("MODEL"):
+                has_model_tag = True
+                if line.strip() == "MODEL 1" or line.strip().endswith(" 1"):
+                    in_model1 = True
+                else:
+                    if in_model1:
+                        break
+                continue
+            if line.startswith("ENDMDL"):
+                if in_model1:
+                    break
+                continue
+            if has_model_tag and not in_model1:
+                continue
+            if line.startswith(("ATOM", "HETATM")):
+                parts = line.split()
+                ad_type = parts[-1].upper() if parts else "C"
+                elem = ad_elem_map.get(ad_type, ad_type[:2]).rjust(2)
+                base = line[:66].ljust(66)
+                rec = f"HETATM{base[6:17]}LIG L   1{base[26:66]}          {elem}"
+                lines_out.append(rec)
+    lines_out.append("END")
+    return "\n".join(lines_out)
+
+
+def render_3d_complex_html(receptor_pdb: str, ligand_pdb: str, viewer_id: str) -> str:
+    rec_js = json.dumps(receptor_pdb)
+    lig_js = json.dumps(ligand_pdb)
+    return f"""
+    <div id="{viewer_id}" style="width: 100%; height: 450px; position: relative; border: 1px solid #cbd5e1; border-radius: 8px; background: #0f172a;"></div>
+    <script src="https://3Dmol.org/build/3Dmol-min.js"></script>
+    <script>
+      (function() {{
+        const el = document.getElementById("{viewer_id}");
+        if (!window.$3Dmol || !el) return;
+        const viewer = $3Dmol.createViewer(el, {{ backgroundColor: "#0f172a" }});
+        const recModel = viewer.addModel({rec_js}, "pdb");
+        const ligModel = viewer.addModel({lig_js}, "pdb");
+        viewer.setStyle({{model: 0}}, {{cartoon: {{color: "#94a3b8", opacity: 0.78}}}});
+        viewer.setStyle({{model: 0, within: {{distance: 5.0, sel: {{model: 1}}}}}}, {{
+          cartoon: {{color: "#94a3b8", opacity: 0.78}},
+          stick: {{radius: 0.14, colorscheme: "Jmol"}}
+        }});
+        viewer.addResLabels({{model: 0, within: {{distance: 4.5, sel: {{model: 1}}}}}}, {{
+          font: "sans-serif", fontSize: 11, fontColor: "#e2e8f0",
+          backgroundColor: "rgba(15,23,42,0.55)", backgroundOpacity: 0.6, showBackground: true
+        }});
+        viewer.setStyle({{model: 1}}, {{stick: {{radius: 0.24, colorscheme: "cyanCarbon"}}}});
+        viewer.zoomTo({{model: 1}});
+        viewer.zoom(0.85);
+        viewer.render();
+      }})();
+    </script>
+    """
 
 
 def score_molecules(items, logd_low, logd_high, use_hybrid=None):
@@ -1043,7 +1116,8 @@ with tab2:
             mime="text/csv",
         )
 
-        ok_v = v_df[v_df["Dock_Status"] == "OK"].head(8)
+        ok_all = v_df[v_df["Dock_Status"] == "OK"].reset_index(drop=True)
+        ok_v = ok_all.head(8)
         if len(ok_v):
             st.subheader("🏆 Top 对接命中分子 2D 结构与综合指标")
             v_cols = st.columns(4)
@@ -1057,4 +1131,55 @@ with tab2:
                         caption=f"{row['Name']} | Vina: {row['Vina_Affinity_kcal_mol']} kcal/mol",
                     )
                     st.caption(f"LogD: {row['Pred_LogD']} | MPO: {row['MPO_Score']} | {row['Confidence']}")
+
+        if len(ok_all):
+            st.markdown("---")
+            st.subheader("🧬 3D 结合构象交互式查看（按需渲染防卡顿）")
+            max_3d = min(5, len(ok_all))
+            c3d_1, c3d_2 = st.columns([2, 1])
+            with c3d_1:
+                n_3d = st.slider(
+                    "选择要生成的 3D 结合构象数量（按 Vina 亲和力排名 Top N）",
+                    min_value=1,
+                    max_value=max_3d,
+                    value=1,
+                    help="每次最多渲染 5 个分子的 3D 口袋复合物，避免同时加载过多 3D 画布导致浏览器卡顿。",
+                )
+            with c3d_2:
+                custom_pick = st.multiselect(
+                    "或手动指定特定分子（留空则按 Top N）",
+                    options=ok_all["Name"].tolist(),
+                    max_selections=5,
+                )
+
+            if st.button("🚀 生成选定分子的 3D 结合构象", type="primary"):
+                st.session_state["show_3d_names"] = custom_pick if custom_pick else ok_all.head(n_3d)["Name"].tolist()
+
+            show_names = st.session_state.get("show_3d_names", [])
+            if show_names:
+                sel_rows = ok_all[ok_all["Name"].isin(show_names)].head(5)
+                for idx_3d, (_, r3) in enumerate(sel_rows.iterrows()):
+                    pose_path = str(r3.get("Pose_File", ""))
+                    rec_clean = os.path.join(os.path.dirname(os.path.dirname(pose_path)), "receptor_clean.pdb")
+                    if not os.path.exists(rec_clean):
+                        rec_clean = os.path.join(os.path.dirname(pose_path), "receptor_clean.pdb")
+                    if os.path.exists(pose_path) and os.path.exists(rec_clean):
+                        with open(rec_clean, "r", encoding="utf-8", errors="ignore") as rf:
+                            rec_pdb_str = rf.read()
+                        lig_pdb_str = pdbqt_model1_to_pdb(pose_path)
+                        st.markdown(
+                            f"**{r3['Name']}** · Vina: `{r3['Vina_Affinity_kcal_mol']} kcal/mol` · "
+                            f"LogD: `{r3['Pred_LogD']}` · 最优异构体: `{r3['Docked_pH74_Isomer']}`"
+                        )
+                        components.html(render_3d_complex_html(rec_pdb_str, lig_pdb_str, f"viewer_{idx_3d}"), height=465)
+                        complex_pdb = rec_pdb_str.rstrip() + "\n" + lig_pdb_str
+                        st.download_button(
+                            f"⬇️ 下载 {r3['Name']} 3D 复合物 (.pdb，可用 PyMOL 打开)",
+                            data=complex_pdb.encode("utf-8"),
+                            file_name=f"{r3['Name']}_complex.pdb",
+                            mime="chemical/x-pdb",
+                            key=f"dl_3d_{idx_3d}_{r3['Name']}",
+                        )
+                    else:
+                        st.warning(f"{r3['Name']} 未找到对应的 receptor_clean.pdb 或 Pose 文件。")
 
