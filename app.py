@@ -601,15 +601,10 @@ tab1, tab2, tab3, tab4 = st.tabs([
 ])
 
 with tab3:
-    default_text = (
-        "Propranolol,CC(C)NCC(O)COc1cccc2ccccc12\n"
-        "Ibuprofen,CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O\n"
-        "Aspirin,CC(=O)Oc1ccccc1C(=O)O\n"
-        "Caffeine,Cn1cnc2c1c(=O)n(C)c(=O)n2C"
-    )
     user_input = st.text_area(
         "输入格式：每行一个分子（支持 `名称,SMILES` 或直接写 `SMILES`）",
-        value=default_text,
+        value="",
+        placeholder="例如：\nPropranolol,CC(C)NCC(O)COc1cccc2ccccc12\nIbuprofen,CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O",
         height=140,
     )
 
@@ -683,7 +678,8 @@ with tab1:
         st.session_state["pharmacology_mode"] = pharm_mode
         seed_smiles = st.text_input(
             "先导化合物 SMILES（Mol2Mol 模式必填；De Novo 模式可忽略）",
-            value="CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+            value="",
+            placeholder="请输入先导化合物 SMILES，例如：C1CC2(CCC1CC(=O)O)CCN(CC2)C3=C(C=CC(=C3)OC(F)(F)F)Cl",
         )
         col_a, col_b = st.columns(2)
         with col_a:
@@ -843,7 +839,11 @@ with tab2:
             default_idx = 1 if "Antagonist" in default_pharm else 0
             g_col1, g_col2 = st.columns([1.2, 1.3])
             with g_col1:
-                gpcr_name = st.text_input("GPCR 基因/条目名（如 ADRB2、GLP1R、DRD2）", value="ADRB2")
+                gpcr_name = st.text_input(
+                    "GPCR 基因/条目名（如 FFAR4、ADRB2、GLP1R、DRD2）",
+                    value="",
+                    placeholder="例如：FFAR4、ADRB2、GLP1R",
+                )
             with g_col2:
                 gpcr_intent = st.radio(
                     "目标功能方向",
@@ -920,13 +920,21 @@ with tab2:
 
         else:
             if "PDB 编号" in rec_source:
-                pdb_id_input = st.text_input("4 位 PDB ID（例如 4PH9）", value="4PH9").strip().upper()
+                pdb_id_input = st.text_input(
+                    "4 位 PDB ID（例如 8G59 或 4PH9）",
+                    value="",
+                    placeholder="例如：8G59",
+                ).strip().upper()
             else:
                 uploaded_pdb = st.file_uploader("上传蛋白 .pdb 文件（如 GPCRdb Multistate 模型）", type=["pdb"])
 
             c_a, c_b = st.columns(2)
             with c_a:
-                chain_id = st.text_input("蛋白链 ID（如 A，留空表示全部）", value="A").strip()
+                chain_id = st.text_input(
+                    "蛋白链 ID（如 R 或 A，留空表示全部）",
+                    value="",
+                    placeholder="如 R 或 A（留空表示全部）",
+                ).strip()
             with c_b:
                 box_method = st.radio(
                     "口袋定位方式",
@@ -936,14 +944,22 @@ with tab2:
 
             upload_gpcr_name = ""
             if box_method == "按共晶配体定中心":
-                lig_resname = st.text_input("共晶配体三字母残基名（如 4PH9 中的 IBP）", value="IBP").strip()
+                lig_resname = st.text_input(
+                    "共晶配体三字母残基名（如 YN9 或 IBP）",
+                    value="",
+                    placeholder="如 YN9 或 IBP",
+                ).strip()
             elif box_method == "按 GPCR 名称自动定中心":
-                upload_gpcr_name = st.text_input("输入 GPCR 名称以自动定位正构口袋（如 FFAR4、GLP1R）", value="FFAR4").strip()
+                upload_gpcr_name = st.text_input(
+                    "输入 GPCR 名称以自动定位正构口袋（如 FFAR4、GLP1R）",
+                    value="",
+                    placeholder="例如：FFAR4、GLP1R",
+                ).strip()
             else:
                 mc1, mc2, mc3 = st.columns(3)
-                cx = mc1.number_input("中心 X", value=13.008, format="%.3f")
-                cy = mc2.number_input("中心 Y", value=23.487, format="%.3f")
-                cz = mc3.number_input("中心 Z", value=25.256, format="%.3f")
+                cx = mc1.number_input("中心 X", value=0.0, format="%.3f")
+                cy = mc2.number_input("中心 Y", value=0.0, format="%.3f")
+                cz = mc3.number_input("中心 Z", value=0.0, format="%.3f")
 
             bs1, bs2, bs3 = st.columns(3)
             bx = bs1.number_input("盒子大小 X (Å)", value=20.0, min_value=10.0, max_value=40.0)
